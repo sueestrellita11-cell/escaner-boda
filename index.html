@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sue & Alberto</title>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 22px;
+  background: #f5f3ed;
+  color: #34382f;
+  font-family: Arial, sans-serif;
+}
+
+main {
+  max-width: 460px;
+  margin: 25px auto;
+  padding: 25px;
+  background: white;
+  border-radius: 18px;
+  box-shadow: 0 4px 18px #00000012;
+}
+
+h1 {
+  text-align: center;
+  color: #65734f;
+  font-size: 30px;
+  margin-bottom: 30px;
+}
+
+h2 {
+  text-align: center;
+  color: #65734f;
+  font-size: 20px;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 15px;
+  border: none;
+  border-radius: 9px;
+  background: #71805b;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .5;
+}
+
+#reader {
+  width: 100%;
+  margin: 20px auto;
+}
+
+#resultado {
+  display: none;
+  margin-top: 22px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #f5f6f1;
+  line-height: 1.7;
+}
+
+.dato {
+  margin: 9px 0;
+}
+
+.etiqueta {
+  font-weight: bold;
+  color: #65734f;
+}
+
+#cantidad {
+  width: 100%;
+  padding: 13px;
+  margin-top: 10px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 18px;
+}
+
+#mensaje {
+  text-align: center;
+  margin-top: 15px;
+  font-size: 14px;
+  color: #65734f;
+}
+
+</style>
+</head>
+
+<body>
+
+<main>
+
+<h1>Sue & Alberto</h1>
+
+<h2>Escanear invitación</h2>
+
+<div id="reader"></div>
+
+<button id="abrir" onclick="abrirCamara()">
+Abrir cámara y escanear QR
+</button>
+
+<div id="mensaje"></div>
+
+<div id="resultado">
+
+<h2 id="nombre"></h2>
+
+<p class="dato">
+<span class="etiqueta">Pases confirmados:</span>
+<span id="pases"></span>
+</p>
+
+<p class="dato">
+<span class="etiqueta">Mesa:</span>
+<span id="mesa"></span>
+</p>
+
+<p class="dato">
+<span class="etiqueta">Personas que llegaron:</span>
+<span id="llegaron"></span>
+</p>
+
+<p class="dato">
+<span class="etiqueta">Pases restantes:</span>
+<span id="restantes"></span>
+</p>
+
+<label for="cantidad">
+<strong>Personas que llegan ahora:</strong>
+</label>
+
+<input id="cantidad" type="number" min="1" value="1">
+
+<button id="registrarBtn" onclick="registrar()">
+Registrar llegada
+</button>
+
+</div>
+
+</main>
+
+<script>
+
+const API_URL = "https://script.google.com/macros/s/AKfycbwqv6HFKGZ3kBADWEo7r2RKUtoZ7Qp6y6yDMIWyz8Zxs7WFxGyZwDo4MtvCQ6IUzriTww/exec";
+
+let lector = null;
+let codigoActual = "";
+let invitadoActual = null;
+let procesando = false;
+
+function mensaje(texto) {
+  document.getElementById("mensaje").textContent = texto;
+}
+
+function llamarAPI(parametros) {
+  return new Promise((resolve, reject) => {
+
+    const callback = "respuestaBoda" +
+      Date.now() + Math.floor(Math.random() * 10000);
+
+    const script = document.createElement("script");
+    const url = new URL(API_URL);
+
+    Object.entries(parametros).forEach(([key, value]) => {
+      url.searchParams.set(key, value);
+    });
+
+    url.searchParams.set("callback", callback);
+
+    const tiempo = setTimeout(() => {
+      limpiar();
+      reject(new Error("La conexión tardó demasiado."));
+    }, 20000);
+
+    function limpiar() {
+      clearTimeout(tiempo);
+      delete window[callback];
+      script.remove();
+    }
+
+    window[callback] = respuesta => {
+      limpiar();
+
+      if (!respuesta.ok) {
+        reject(new Error(respuesta.error));
+      } else {
+        resolve(respuesta.invitado);
+      }
+    };
+
+    script.onerror = () => {
+      limpiar();
+      reject(new Error("No se pudo conectar con Google Sheets."));
+    };
+
+    script.src = url.toString();
+    document.body.appendChild(script);
+  });
+}
+
+async function abrirCamara() {
+
+  if (lector || procesando) return;
+
+  try {
+    mensaje("Abriendo cámara...");
+
+    lector = new Html5Qrcode("reader");
+
+    await lector.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: { width: 230, height: 230 }
+      },
+      async texto => {
+
+        if (procesando) return;
+
+        procesando = true;
+
+        await detenerCamara();
+
+        await consultarCodigo(texto.trim());
+
+        procesando = false;
+      }
+    );
+
+    mensaje("Acerca el código QR a la cámara.");
+
+  } catch (error) {
+    lector = null;
+    mensaje("No se pudo abrir la cámara. Revisa los permisos.");
+    console.error(error);
+  }
+}
+
+async function detenerCamara() {
+
+  if (lector) {
+    try {
+      if (lector.isScanning) {
+        await lector.stop();
+      }
+
+      await lector.clear();
+
+    } catch (error) {
+      console.log(error);
+    }
+
+    lector = null;
+  }
+}
+
+async function consultarCodigo(codigo) {
+
+  codigoActual = codigo;
+  invitadoActual = null;
+
+  document.getElementById("resultado").style.display = "none";
+
+  mensaje("Consultando invitación...");
+
+  try {
+
+    const invitado = await llamarAPI({
+      accion: "consultar",
+      codigo: codigo
+    });
+
+    invitadoActual = invitado;
+
+    document.getElementById("nombre").textContent =
+      invitado.nombre;
+
+    document.getElementById("pases").textContent =
+      invitado.pases;
+
+    document.getElementById("mesa").textContent =
+      invitado.mesa;
+
+    document.getElementById("llegaron").textContent =
+      invitado.llegaron;
+
+    document.getElementById("restantes").textContent =
+      invitado.restantes;
+
+    document.getElementById("cantidad").value = 1;
+    document.getElementById("cantidad").max =
+      invitado.restantes;
+
+    document.getElementById("registrarBtn").disabled =
+      invitado.restantes === 0;
+
+    document.getElementById("resultado").style.display =
+      "block";
+
+    mensaje(
+      invitado.restantes === 0
+        ? "Esta invitación ya registró todos sus pases."
+        : "Invitación encontrada correctamente."
+    );
+
+  } catch (error) {
+
+    mensaje(error.message);
+
+  }
+}
+
+async function registrar() {
+
+  if (!invitadoActual) return;
+
+  const boton = document.getElementById("registrarBtn");
+
+  const cantidad = Number(
+    document.getElementById("cantidad").value
+  );
+
+  if (
+    !Number.isInteger(cantidad) ||
+    cantidad < 1 ||
+    cantidad > invitadoActual.restantes
+  ) {
+    mensaje("Ingresa una cantidad válida de personas.");
+    return;
+  }
+
+  boton.disabled = true;
+  mensaje("Registrando llegada...");
+
+  try {
+
+    const invitado = await llamarAPI({
+      accion: "registrar",
+      codigo: codigoActual,
+      cantidad: cantidad
+    });
+
+    invitadoActual = invitado;
+
+    document.getElementById("llegaron").textContent =
+      invitado.llegaron;
+
+    document.getElementById("restantes").textContent =
+      invitado.restantes;
+
+    document.getElementById("cantidad").value = 1;
+
+    document.getElementById("cantidad").max =
+      invitado.restantes;
+
+    mensaje("¡Llegada registrada correctamente!");
+
+  } catch (error) {
+
+    mensaje(error.message);
+
+  } finally {
+
+    boton.disabled = !invitadoActual ||
+      invitadoActual.restantes === 0;
+
+  }
+}
+
+</script>
+
+</body>
+</html>
