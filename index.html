@@ -8,9 +8,7 @@
 <script src="https://unpkg.com/html5-qrcode"></script>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -55,8 +53,15 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
-  opacity: .5;
+button:disabled { opacity: .5; }
+
+input {
+  width: 100%;
+  padding: 13px;
+  margin-top: 10px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 18px;
 }
 
 #reader {
@@ -73,22 +78,11 @@ button:disabled {
   line-height: 1.7;
 }
 
-.dato {
-  margin: 9px 0;
-}
+.dato { margin: 9px 0; }
 
 .etiqueta {
   font-weight: bold;
   color: #65734f;
-}
-
-#cantidad {
-  width: 100%;
-  padding: 13px;
-  margin-top: 10px;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  font-size: 18px;
 }
 
 #mensaje {
@@ -96,6 +90,23 @@ button:disabled {
   margin-top: 15px;
   font-size: 14px;
   color: #65734f;
+}
+
+#aplicacion { display: none; }
+
+#login {
+  text-align: center;
+}
+
+#login p {
+  color: #666;
+  line-height: 1.5;
+}
+
+#pin {
+  text-align: center;
+  letter-spacing: 7px;
+  font-size: 22px;
 }
 
 </style>
@@ -107,49 +118,77 @@ button:disabled {
 
 <h1>Sue & Alberto</h1>
 
-<h2>Escanear invitación</h2>
+<div id="login">
+  <h2>Recepción de invitados</h2>
+  <p>Ingresa el PIN de acceso para continuar.</p>
 
-<div id="reader"></div>
+  <input
+    id="pin"
+    type="password"
+    inputmode="numeric"
+    maxlength="6"
+    placeholder="••••••"
+    autocomplete="off"
+  >
 
-<button id="abrir" onclick="abrirCamara()">
-Abrir cámara y escanear QR
-</button>
+  <button id="entrarBtn" onclick="autenticar()">
+    Entrar
+  </button>
 
-<div id="mensaje"></div>
+  <div id="mensaje"></div>
+</div>
 
-<div id="resultado">
+<div id="aplicacion">
 
-<h2 id="nombre"></h2>
+  <h2>Escanear invitación</h2>
 
-<p class="dato">
-<span class="etiqueta">Pases confirmados:</span>
-<span id="pases"></span>
-</p>
+  <div id="reader"></div>
 
-<p class="dato">
-<span class="etiqueta">Mesa:</span>
-<span id="mesa"></span>
-</p>
+  <button id="abrir" onclick="abrirCamara()">
+    Abrir cámara y escanear QR
+  </button>
 
-<p class="dato">
-<span class="etiqueta">Personas que llegaron:</span>
-<span id="llegaron"></span>
-</p>
+  <button onclick="cerrarSesion()" style="background:#999;">
+    Cerrar sesión
+  </button>
 
-<p class="dato">
-<span class="etiqueta">Pases restantes:</span>
-<span id="restantes"></span>
-</p>
+  <div id="resultado">
 
-<label for="cantidad">
-<strong>Personas que llegan ahora:</strong>
-</label>
+    <h2 id="nombre"></h2>
 
-<input id="cantidad" type="number" min="1" value="1">
+    <p class="dato">
+      <span class="etiqueta">Pases confirmados:</span>
+      <span id="pases"></span>
+    </p>
 
-<button id="registrarBtn" onclick="registrar()">
-Registrar llegada
-</button>
+    <p class="dato">
+      <span class="etiqueta">Mesa:</span>
+      <span id="mesa"></span>
+    </p>
+
+    <p class="dato">
+      <span class="etiqueta">Personas que llegaron:</span>
+      <span id="llegaron"></span>
+    </p>
+
+    <p class="dato">
+      <span class="etiqueta">Pases restantes:</span>
+      <span id="restantes"></span>
+    </p>
+
+    <label for="cantidad">
+      <strong>Personas que llegan ahora:</strong>
+    </label>
+
+    <input id="cantidad" type="number" min="1" value="1">
+
+    <button id="registrarBtn" onclick="registrar()">
+      Registrar llegada
+    </button>
+
+  </div>
+
+  <div id="mensaje"></div>
 
 </div>
 
@@ -163,6 +202,7 @@ let lector = null;
 let codigoActual = "";
 let invitadoActual = null;
 let procesando = false;
+let tokenSesion = "";
 
 function mensaje(texto) {
   document.getElementById("mensaje").textContent = texto;
@@ -200,7 +240,7 @@ function llamarAPI(parametros) {
       if (!respuesta.ok) {
         reject(new Error(respuesta.error));
       } else {
-        resolve(respuesta.invitado);
+        resolve(respuesta);
       }
     };
 
@@ -214,11 +254,73 @@ function llamarAPI(parametros) {
   });
 }
 
+async function autenticar() {
+
+  const pin = document.getElementById("pin").value;
+  const boton = document.getElementById("entrarBtn");
+
+  if (!/^\d{6}$/.test(pin)) {
+    mensaje("Ingresa un PIN de 6 dígitos.");
+    return;
+  }
+
+  boton.disabled = true;
+  mensaje("Verificando PIN...");
+
+  try {
+
+    const respuesta = await llamarAPI({
+      accion: "autenticar",
+      pin: pin
+    });
+
+    tokenSesion = respuesta.token;
+
+    document.getElementById("login").style.display = "none";
+    document.getElementById("aplicacion").style.display = "block";
+
+    document.getElementById("pin").value = "";
+    mensaje("¡Bienvenida! Ya puedes escanear invitaciones.");
+
+  } catch (error) {
+
+    mensaje(error.message);
+
+  } finally {
+
+    boton.disabled = false;
+
+  }
+}
+
+async function cerrarSesion() {
+
+  await detenerCamara();
+
+  tokenSesion = "";
+  codigoActual = "";
+  invitadoActual = null;
+
+  document.getElementById("resultado").style.display = "none";
+  document.getElementById("aplicacion").style.display = "none";
+  document.getElementById("login").style.display = "block";
+  document.getElementById("pin").value = "";
+
+  mensaje("Sesión cerrada. Ingresa nuevamente el PIN.");
+
+}
+
 async function abrirCamara() {
+
+  if (!tokenSesion) {
+    cerrarSesion();
+    return;
+  }
 
   if (lector || procesando) return;
 
   try {
+
     mensaje("Abriendo cámara...");
 
     lector = new Html5Qrcode("reader");
@@ -240,22 +342,27 @@ async function abrirCamara() {
         await consultarCodigo(texto.trim());
 
         procesando = false;
+
       }
     );
 
     mensaje("Acerca el código QR a la cámara.");
 
   } catch (error) {
+
     lector = null;
     mensaje("No se pudo abrir la cámara. Revisa los permisos.");
     console.error(error);
+
   }
 }
 
 async function detenerCamara() {
 
   if (lector) {
+
     try {
+
       if (lector.isScanning) {
         await lector.stop();
       }
@@ -267,6 +374,7 @@ async function detenerCamara() {
     }
 
     lector = null;
+
   }
 }
 
@@ -281,10 +389,13 @@ async function consultarCodigo(codigo) {
 
   try {
 
-    const invitado = await llamarAPI({
+    const respuesta = await llamarAPI({
       accion: "consultar",
-      codigo: codigo
+      codigo: codigo,
+      token: tokenSesion
     });
+
+    const invitado = respuesta.invitado;
 
     invitadoActual = invitado;
 
@@ -323,12 +434,16 @@ async function consultarCodigo(codigo) {
 
     mensaje(error.message);
 
+    if (error.message.includes("Sesión vencida")) {
+      cerrarSesion();
+    }
+
   }
 }
 
 async function registrar() {
 
-  if (!invitadoActual) return;
+  if (!invitadoActual || !tokenSesion) return;
 
   const boton = document.getElementById("registrarBtn");
 
@@ -350,11 +465,14 @@ async function registrar() {
 
   try {
 
-    const invitado = await llamarAPI({
+    const respuesta = await llamarAPI({
       accion: "registrar",
       codigo: codigoActual,
-      cantidad: cantidad
+      cantidad: cantidad,
+      token: tokenSesion
     });
+
+    const invitado = respuesta.invitado;
 
     invitadoActual = invitado;
 
@@ -374,6 +492,10 @@ async function registrar() {
   } catch (error) {
 
     mensaje(error.message);
+
+    if (error.message.includes("Sesión vencida")) {
+      cerrarSesion();
+    }
 
   } finally {
 
