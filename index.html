@@ -85,7 +85,8 @@ input {
   color: #65734f;
 }
 
-#mensaje {
+#mensajeLogin,
+#mensajeApp {
   text-align: center;
   margin-top: 15px;
   font-size: 14px;
@@ -94,9 +95,7 @@ input {
 
 #aplicacion { display: none; }
 
-#login {
-  text-align: center;
-}
+#login { text-align: center; }
 
 #login p {
   color: #666;
@@ -108,12 +107,10 @@ input {
   letter-spacing: 7px;
   font-size: 22px;
 }
-
 </style>
 </head>
 
 <body>
-
 <main>
 
 <h1>Sue & Alberto</h1>
@@ -135,7 +132,7 @@ input {
     Entrar
   </button>
 
-  <div id="mensaje"></div>
+  <div id="mensajeLogin"></div>
 </div>
 
 <div id="aplicacion">
@@ -188,14 +185,13 @@ input {
 
   </div>
 
-  <div id="mensaje"></div>
+  <div id="mensajeApp"></div>
 
 </div>
 
 </main>
 
 <script>
-
 const API_URL = "https://script.google.com/macros/s/AKfycbxQQ1qnpPDAFgZ6-7SaMFg7NtvhXwhJUgIcpNae5oVEeyqoFLXp5M1weAnQvt1HEPUr9w/exec";
 
 let lector = null;
@@ -205,7 +201,13 @@ let procesando = false;
 let tokenSesion = "";
 
 function mensaje(texto) {
-  document.getElementById("mensaje").textContent = texto;
+  const aplicacion = document.getElementById("aplicacion");
+
+  if (aplicacion.style.display === "block") {
+    document.getElementById("mensajeApp").textContent = texto;
+  } else {
+    document.getElementById("mensajeLogin").textContent = texto;
+  }
 }
 
 function llamarAPI(parametros) {
@@ -255,7 +257,6 @@ function llamarAPI(parametros) {
 }
 
 async function autenticar() {
-
   const pin = document.getElementById("pin").value;
   const boton = document.getElementById("entrarBtn");
 
@@ -268,7 +269,6 @@ async function autenticar() {
   mensaje("Verificando PIN...");
 
   try {
-
     const respuesta = await llamarAPI({
       accion: "autenticar",
       pin: pin
@@ -283,23 +283,20 @@ async function autenticar() {
     mensaje("¡Bienvenida! Ya puedes escanear invitaciones.");
 
   } catch (error) {
-
     mensaje(error.message);
 
   } finally {
-
     boton.disabled = false;
-
   }
 }
 
 async function cerrarSesion() {
-
   await detenerCamara();
 
   tokenSesion = "";
   codigoActual = "";
   invitadoActual = null;
+  procesando = false;
 
   document.getElementById("resultado").style.display = "none";
   document.getElementById("aplicacion").style.display = "none";
@@ -307,20 +304,17 @@ async function cerrarSesion() {
   document.getElementById("pin").value = "";
 
   mensaje("Sesión cerrada. Ingresa nuevamente el PIN.");
-
 }
 
 async function abrirCamara() {
-
   if (!tokenSesion) {
-    cerrarSesion();
+    await cerrarSesion();
     return;
   }
 
   if (lector || procesando) return;
 
   try {
-
     mensaje("Abriendo cámara...");
 
     lector = new Html5Qrcode("reader");
@@ -332,54 +326,48 @@ async function abrirCamara() {
         qrbox: { width: 230, height: 230 }
       },
       async texto => {
-
         if (procesando) return;
 
         procesando = true;
 
-        await detenerCamara();
-
-        await consultarCodigo(texto.trim());
-
-        procesando = false;
-
+        try {
+          await detenerCamara();
+          await consultarCodigo(texto.trim());
+        } finally {
+          procesando = false;
+        }
       }
     );
 
     mensaje("Acerca el código QR a la cámara.");
 
   } catch (error) {
-
     lector = null;
     mensaje("No se pudo abrir la cámara. Revisa los permisos.");
     console.error(error);
-
   }
 }
 
 async function detenerCamara() {
-
   if (lector) {
+    const lectorActual = lector;
 
     try {
-
-      if (lector.isScanning) {
-        await lector.stop();
+      if (lectorActual.isScanning) {
+        await lectorActual.stop();
       }
 
-      await lector.clear();
+      await lectorActual.clear();
 
     } catch (error) {
       console.log(error);
     }
 
     lector = null;
-
   }
 }
 
 async function consultarCodigo(codigo) {
-
   codigoActual = codigo;
   invitadoActual = null;
 
@@ -388,7 +376,6 @@ async function consultarCodigo(codigo) {
   mensaje("Consultando invitación...");
 
   try {
-
     const respuesta = await llamarAPI({
       accion: "consultar",
       codigo: codigo,
@@ -396,53 +383,38 @@ async function consultarCodigo(codigo) {
     });
 
     const invitado = respuesta.invitado;
-
     invitadoActual = invitado;
 
-    document.getElementById("nombre").textContent =
-      invitado.nombre;
-
-    document.getElementById("pases").textContent =
-      invitado.pases;
-
-    document.getElementById("mesa").textContent =
-      invitado.mesa;
-
-    document.getElementById("llegaron").textContent =
-      invitado.llegaron;
-
-    document.getElementById("restantes").textContent =
-      invitado.restantes;
+    document.getElementById("nombre").textContent = invitado.nombre;
+    document.getElementById("pases").textContent = invitado.pases;
+    document.getElementById("mesa").textContent = invitado.mesa;
+    document.getElementById("llegaron").textContent = invitado.llegaron;
+    document.getElementById("restantes").textContent = invitado.restantes;
 
     document.getElementById("cantidad").value = 1;
-    document.getElementById("cantidad").max =
-      invitado.restantes;
+    document.getElementById("cantidad").max = invitado.restantes;
 
     document.getElementById("registrarBtn").disabled =
-      invitado.restantes === 0;
+      Number(invitado.restantes) === 0;
 
-    document.getElementById("resultado").style.display =
-      "block";
+    document.getElementById("resultado").style.display = "block";
 
     mensaje(
-      invitado.restantes === 0
+      Number(invitado.restantes) === 0
         ? "Esta invitación ya registró todos sus pases."
         : "Invitación encontrada correctamente."
     );
 
   } catch (error) {
-
     mensaje(error.message);
 
     if (error.message.includes("Sesión vencida")) {
-      cerrarSesion();
+      await cerrarSesion();
     }
-
   }
 }
 
 async function registrar() {
-
   if (!invitadoActual || !tokenSesion) return;
 
   const boton = document.getElementById("registrarBtn");
@@ -454,7 +426,7 @@ async function registrar() {
   if (
     !Number.isInteger(cantidad) ||
     cantidad < 1 ||
-    cantidad > invitadoActual.restantes
+    cantidad > Number(invitadoActual.restantes)
   ) {
     mensaje("Ingresa una cantidad válida de personas.");
     return;
@@ -464,7 +436,6 @@ async function registrar() {
   mensaje("Registrando llegada...");
 
   try {
-
     const respuesta = await llamarAPI({
       accion: "registrar",
       codigo: codigoActual,
@@ -473,38 +444,27 @@ async function registrar() {
     });
 
     const invitado = respuesta.invitado;
-
     invitadoActual = invitado;
 
-    document.getElementById("llegaron").textContent =
-      invitado.llegaron;
-
-    document.getElementById("restantes").textContent =
-      invitado.restantes;
-
+    document.getElementById("llegaron").textContent = invitado.llegaron;
+    document.getElementById("restantes").textContent = invitado.restantes;
     document.getElementById("cantidad").value = 1;
-
-    document.getElementById("cantidad").max =
-      invitado.restantes;
+    document.getElementById("cantidad").max = invitado.restantes;
 
     mensaje("¡Llegada registrada correctamente!");
 
   } catch (error) {
-
     mensaje(error.message);
 
     if (error.message.includes("Sesión vencida")) {
-      cerrarSesion();
+      await cerrarSesion();
     }
 
   } finally {
-
     boton.disabled = !invitadoActual ||
-      invitadoActual.restantes === 0;
-
+      Number(invitadoActual.restantes) === 0;
   }
 }
-
 </script>
 
 </body>
